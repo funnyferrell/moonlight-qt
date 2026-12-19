@@ -580,3 +580,35 @@ macx {
 
 VERSION = "$$cat(version.txt)"
 DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"
+
+enable-pyrowave {
+    !libplacebo: error("PyroWave requires the libplacebo Vulkan renderer")
+
+    linux {
+        !packagesExist(pyrowave-shared): error("PyroWave requires pyrowave-shared >= 1.0.0")
+        !system(pkg-config --atleast-version=1.0.0 pyrowave-shared): error("PyroWave requires pyrowave-shared >= 1.0.0")
+        PKGCONFIG += pyrowave-shared
+        INCLUDEPATH += $$system(pkg-config --variable=prefix pyrowave-shared)/include
+        QMAKE_LFLAGS += -Wl,-rpath,$$system(pkg-config --variable=libdir pyrowave-shared)
+    } else {
+        error("PyroWave is supported by this fork on Linux only")
+    }
+
+    DEFINES += HAVE_PYROWAVE
+    SOURCES += \
+        streaming/video/pyrowave.cpp \
+        streaming/video/pyrowaveframing.cpp
+    HEADERS += \
+        streaming/video/pyrowave.h \
+        streaming/video/pyrowavecolor.h \
+        streaming/video/pyrowaveframe.h \
+        streaming/video/pyrowaveframing.h \
+        settings/bitratecalculator.h
+}
+
+pyrowave-smoke-test {
+    !enable-pyrowave: error("Renderer smoke test requires enable-pyrowave")
+    TARGET = pyrowave-render-smoke
+    SOURCES -= main.cpp
+    SOURCES += tests/pyrowave_smoke.cpp
+}

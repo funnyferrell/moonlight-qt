@@ -693,7 +693,7 @@ Flickable {
 
                         stepSize: 500
                         from : 500
-                        to: StreamingPreferences.unlockBitrate ? 500000 : 150000
+                        to: StreamingPreferences.videoCodecConfig === StreamingPreferences.VCC_FORCE_PYROWAVE ? 2000000 : (StreamingPreferences.unlockBitrate ? 500000 : 150000)
 
                         snapMode: "SnapOnRelease"
                         width: Math.min(bitrateDesc.implicitWidth, parent.width - (resetBitrateButton.visible ? resetBitrateButton.width + parent.spacing : 0))
@@ -1614,6 +1614,12 @@ Flickable {
 
                         // Default to Automatic (relevant if HDR is enabled,
                         // where we will match none of the codecs in the list)
+                        if (StreamingPreferences.isPyroWaveAvailable()) {
+                            codecListModel.append({
+                                text: qsTr("PyroWave (Ultra-Low Latency LAN)"),
+                                val: StreamingPreferences.VCC_FORCE_PYROWAVE
+                            })
+                        }
                         currentIndex = 0
 
                         for(var i = 0; i < codecListModel.count; i++) {

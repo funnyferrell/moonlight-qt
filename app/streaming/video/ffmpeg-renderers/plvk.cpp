@@ -377,12 +377,38 @@ bool PlVkRenderer::tryInitializeDevice(VkPhysicalDevice device, VkPhysicalDevice
         vkParams.extra_queues = VK_QUEUE_FLAG_BITS_MAX_ENUM;
     }
 
+    VkPhysicalDeviceVulkan13Features pyro13 {};
+    VkPhysicalDeviceVulkan12Features pyro12 {};
+    VkPhysicalDeviceFeatures2 pyroFeatures {};
+    if (decoderParams->videoFormat & VIDEO_FORMAT_MASK_PYROWAVE) {
+        if (deviceProps->apiVersion < VK_API_VERSION_1_3) {
+            return false;
+        }
+        pyro13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+        pyro13.subgroupSizeControl = VK_TRUE;
+        pyro13.computeFullSubgroups = VK_TRUE;
+        pyro12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        pyro12.pNext = &pyro13;
+        pyro12.timelineSemaphore = VK_TRUE;
+        pyro12.shaderFloat16 = VK_TRUE;
+        pyro12.storageBuffer8BitAccess = VK_TRUE;
+        pyroFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        pyroFeatures.pNext = &pyro12;
+        pyroFeatures.features.shaderInt16 = VK_TRUE;
+        vkParams.features = &pyroFeatures;
+        vkParams.async_compute = false;
+        vkParams.async_transfer = false;
+    }
+
 #if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 31, 101) && defined(VK_KHR_internally_synchronized_queues)
     // libplacebo needs explicit opt-in to use internally synchronized queues, since
     // it requires cooperation with the app (ex: using vkGetDeviceQueue2). We know
     // FFmpeg 9.0+ always wants internally synchronized queues if available, so we
     // will turn it on when supported by the physical device.
-    if (isExtensionSupportedByPhysicalDevice(device, "VK_KHR_internally_synchronized_queues")) {
+    // PyroWave borrows libplacebo's graphics queue via vkGetDeviceQueue, which
+    // cannot return an internally synchronized queue.
+    if (!(decoderParams->videoFormat & VIDEO_FORMAT_MASK_PYROWAVE) &&
+        isExtensionSupportedByPhysicalDevice(device, "VK_KHR_internally_synchronized_queues")) {
         bool internallySynchronizedQueues;
         if (!Utils::getEnvironmentVariableOverride("PLVK_INT_SYNC_QUEUES", &internallySynchronizedQueues)) {
 #if LIBAVUTIL_VERSION_MAJOR < 62
@@ -526,8 +552,8 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
     //
     // For HDR streaming, we try to find an HDR-capable Vulkan device first then
     // try another search without the HDR requirement if the first attempt fails.
-    if (!chooseVulkanDevice(params, params->videoFormat & VIDEO_FORMAT_MASK_10BIT) &&
-        (!(params->videoFormat & VIDEO_FORMAT_MASK_10BIT) || !chooseVulkanDevice(params, false))) {
+    if (!chooseVulkanDevice(params, params->videoFormat & VIDEO_FORMAT_MASK_HDR) &&
+        (!(params->videoFormat & VIDEO_FORMAT_MASK_HDR) || !chooseVulkanDevice(params, false))) {
         return false;
     }
 
@@ -659,7 +685,7 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
     // Set an initial wide colorspace hint to ensure that MoltenVK sets wantsExtendedDynamicRangeContent
     // before we request the first drawable. If we don't do this, our Metal layer ends up stuck in SDR
     // mode even if we later change the colorspace to VK_COLOR_SPACE_HDR10_ST2084_EXT.
-    if (params->videoFormat & VIDEO_FORMAT_MASK_10BIT) {
+    if (params->videoFormat & VIDEO_FORMAT_MASK_HDR) {
         pl_color_space wideColorspace = {};
         wideColorspace.primaries = PL_COLOR_PRIM_BT_709;
         wideColorspace.transfer = PL_COLOR_TRC_SCRGB;
@@ -1009,7 +1035,7 @@ void PlVkRenderer::cleanupRenderContext()
 
 void PlVkRenderer::renderFrame(AVFrame *frame)
 {
-    pl_frame mappedFrame, targetFrame;
+    pl_frame mappedFrame;
 
     // If waitToRender() failed to get the next swapchain frame, skip
     // rendering this frame. It probably means the window is occluded.
@@ -1027,6 +1053,18 @@ void PlVkRenderer::renderFrame(AVFrame *frame)
             event.type = SDL_RENDER_DEVICE_RESET;
             SDL_PushEvent(&event);
         }
+        return;
+    }
+
+    renderPlaceboFrame(mappedFrame);
+    unmapAvFrameFromPlacebo(frame, &mappedFrame);
+}
+
+void PlVkRenderer::renderPlaceboFrame(pl_frame& mappedFrame)
+{
+    pl_frame targetFrame;
+
+    if (!m_HasPendingSwapchainFrame) {
         return;
     }
 
@@ -1185,8 +1223,6 @@ UnmapExit:
     for (pl_tex& texture : texturesToDestroy) {
         pl_tex_destroy(m_Vulkan->gpu, &texture);
     }
-
-    unmapAvFrameFromPlacebo(frame, &mappedFrame);
 }
 
 bool PlVkRenderer::testRenderFrame(AVFrame *frame)

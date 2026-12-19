@@ -1,5 +1,9 @@
 #include "streamingpreferences.h"
+#include "bitratecalculator.h"
 #include "utils.h"
+#ifdef HAVE_PYROWAVE
+#include <pyrowave/pyrowave.h>
+#endif
 
 #include <QSettings>
 #include <QTranslator>
@@ -418,4 +422,36 @@ int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool
     }
 
     return qRound(resolutionFactor * frameRateFactor) * 1000;
+}
+
+bool StreamingPreferences::isPyroWaveAvailable()
+{
+#ifdef HAVE_PYROWAVE
+    static bool checked = false;
+    static bool available = false;
+    if (!checked) {
+        checked = true;
+        uint32_t major = 0, minor = 0, patch = 0;
+        pyrowave_get_api_version(&major, &minor, &patch);
+        if (major == PYROWAVE_API_VERSION_MAJOR) {
+            pyrowave_device device = nullptr;
+            if (pyrowave_create_default_device(&device) == PYROWAVE_SUCCESS && device) {
+                pyrowave_decoder decoder = nullptr;
+                pyrowave_decoder_create_info info {};
+                info.device = device;
+                info.width = 64;
+                info.height = 64;
+                info.chroma = PYROWAVE_CHROMA_SUBSAMPLING_420;
+                if (pyrowave_decoder_create(&info, &decoder) == PYROWAVE_SUCCESS && decoder) {
+                    available = true;
+                    pyrowave_decoder_destroy(decoder);
+                }
+                pyrowave_device_destroy(device);
+            }
+        }
+    }
+    return available;
+#else
+    return false;
+#endif
 }

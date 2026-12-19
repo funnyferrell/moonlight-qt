@@ -11,6 +11,12 @@
 #include "video/ffmpeg.h"
 #endif
 
+#ifdef HAVE_PYROWAVE
+#include "video/pyrowave.h"
+#include <PyroWave.h>
+#include <QFile>
+#endif
+
 #ifdef HAVE_SLVIDEO
 #include "video/slvid.h"
 #endif
@@ -81,6 +87,12 @@ void Session::clStageStarting(int stage)
 
 void Session::clStageFailed(int stage, int errorCode)
 {
+    const char* compatibilityError = stage == STAGE_RTSP_HANDSHAKE ? LiGetPyroWaveCompatibilityError() : nullptr;
+    if (compatibilityError) {
+        emit s_ActiveSession->stageFailed(QString::fromLocal8Bit(compatibilityError), errorCode, QString());
+        return;
+    }
+
     // Perform the port test now, while we're on the async connection thread and not blocking the UI.
     unsigned int portFlags = LiGetPortFlagsFromStage(stage);
     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
@@ -294,6 +306,22 @@ bool Session::chooseDecoder(StreamingPreferences::VideoDecoderSelection vds,
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                 "V-sync %s",
                 enableVsync ? "enabled" : "disabled");
+
+    if (videoFormat & VIDEO_FORMAT_MASK_PYROWAVE) {
+#ifdef HAVE_PYROWAVE
+        chosenDecoder = new PyroWaveVideoDecoder();
+        if (chosenDecoder->initialize(&params)) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "PyroWave video decoder chosen");
+            return true;
+        }
+        delete chosenDecoder;
+        chosenDecoder = nullptr;
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to initialize PyroWave decoder");
+#else
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "PyroWave support was not compiled into this build");
+#endif
+        return false;
+    }
 
 #ifdef HAVE_SLVIDEO
     chosenDecoder = new SLVideoDecoder(testOnly);
@@ -855,6 +883,8 @@ bool Session::initialize(QQuickWindow* qtWindow)
         // straight to H.264 if the user asked for AV1 and the host doesn't support it.
         m_SupportedVideoFormats.removeByMask(~(VIDEO_FORMAT_MASK_AV1 | VIDEO_FORMAT_MASK_H265));
         break;
+    case StreamingPreferences::VCC_FORCE_PYROWAVE:
+        break;
     }
 
     // NB: Since deprioritization puts codecs in reverse order (at the bottom of the list),
@@ -966,6 +996,68 @@ bool Session::validateLaunch(SDL_Window* testWindow)
     if (!m_Computer->isSupportedServerVersion) {
         emit displayLaunchError(tr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(m_Computer->name));
         return false;
+    }
+
+    if (m_Preferences->videoCodecConfig == StreamingPreferences::VCC_FORCE_PYROWAVE) {
+#ifdef HAVE_PYROWAVE
+        int requestedFormat = LiPyroWaveVideoFormat(m_Preferences->enableYUV444, m_Preferences->enableHdr);
+        int advertisedModes = LiPyroWaveAdvertisedModes(m_Computer->serverCodecModeSupport);
+        int requiredMode = m_Preferences->enableYUV444 ?
+            (m_Preferences->enableHdr ? SCM_PYROWAVE_HDR10_444 : SCM_PYROWAVE_444) :
+            (m_Preferences->enableHdr ? SCM_PYROWAVE_HDR10 : SCM_PYROWAVE);
+        if (!(advertisedModes & requiredMode)) {
+            emit displayLaunchError(tr("Host does not advertise support for the selected PyroWave profile (%1, %2).")
+                                    .arg(m_Preferences->enableHdr ? "HDR10" : "SDR8",
+                                         m_Preferences->enableYUV444 ? "4:4:4" : "4:2:0"));
+            return false;
+        }
+        if (!LiPyroWaveFrameBudget(m_StreamConfig.bitrate, m_StreamConfig.fps)) {
+            emit displayLaunchError(tr("Invalid PyroWave bitrate/FPS combination (%1 Kbps @ %2 FPS).")
+                                    .arg(m_StreamConfig.bitrate).arg(m_StreamConfig.fps));
+            return false;
+        }
+#ifdef Q_OS_LINUX
+        {
+            QFile rmemFile("/proc/sys/net/core/rmem_max");
+            if (rmemFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                qint64 rmemMax = rmemFile.readAll().trimmed().toLongLong();
+                if (rmemMax > 0 && rmemMax < 12000000) {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                                "net.core.rmem_max is %lld bytes (< 12 MB); PyroWave may drop UDP bursts. "
+                                "Raise it with: sudo sysctl -w net.core.rmem_max=33554432",
+                                (long long)rmemMax);
+                }
+            }
+        }
+#endif
+        m_SupportedVideoFormats.clear();
+        m_SupportedVideoFormats.append(requestedFormat);
+        if (getDecoderAvailability(testWindow,
+                                   StreamingPreferences::VDS_FORCE_HARDWARE,
+                                   requestedFormat,
+                                   m_StreamConfig.width,
+                                   m_StreamConfig.height,
+                                   m_StreamConfig.fps) != DecoderAvailability::Hardware) {
+            emit displayLaunchError(tr("No hardware Vulkan device supports PyroWave decoding on this PC."));
+            return false;
+        }
+        bool audioOk = testAudio(m_StreamConfig.audioConfiguration);
+        if (!audioOk && CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(m_StreamConfig.audioConfiguration) > 2) {
+            audioOk = testAudio(AUDIO_CONFIGURATION_STEREO);
+            if (audioOk) {
+                m_StreamConfig.audioConfiguration = AUDIO_CONFIGURATION_STEREO;
+                emitLaunchWarning(tr("Your selected surround sound setting is not supported by the current audio device."));
+            }
+        }
+        if (!audioOk) {
+            emit displayLaunchError(tr("Failed to open audio device."));
+            return false;
+        }
+        return true;
+#else
+        emit displayLaunchError(tr("This build of Moonlight was compiled without PyroWave support."));
+        return false;
+#endif
     }
 
     if (m_Preferences->absoluteMouseMode && !m_App.isAppCollectorGame) {

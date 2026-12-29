@@ -159,8 +159,13 @@ public:
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
+    Q_PROPERTY(bool hasConnectionPin READ hasConnectionPin NOTIFY connectionPinChanged)
 
     Q_INVOKABLE bool retranslate();
+    bool hasConnectionPin() const;
+    Q_INVOKABLE bool verifyConnectionPin(const QString& pin) const;
+    Q_INVOKABLE bool setConnectionPin(const QString& currentPin, const QString& newPin);
+    Q_INVOKABLE bool clearConnectionPin(const QString& currentPin);
 
     // Directly accessible members for preferences
     int width;
@@ -240,6 +245,7 @@ signals:
     void keepAwakeChanged();
     void languageChanged();
     void rendererSelectionChanged();
+    void connectionPinChanged();
 
 private:
     explicit StreamingPreferences(QQmlEngine *qmlEngine);
@@ -247,5 +253,7 @@ private:
     QString getSuffixFromLanguage(Language lang);
 
     QQmlEngine* m_QmlEngine;
+    QString m_ConnectionPinSaltHex;
+    QString m_ConnectionPinHashHex;
 };
 

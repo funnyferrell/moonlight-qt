@@ -82,6 +82,37 @@ CenteredGridView {
         return model
     }
 
+    function openComputerApps(computerIndex, computerName, showHidden)
+    {
+        connectionPinDialog.prompt(function() {
+            var component = Qt.createComponent("AppView.qml")
+            var params = {"computerIndex": computerIndex, "objectName": computerName}
+            if (showHidden) {
+                params["showHiddenGames"] = true
+            }
+            var appView = component.createObject(stackView, params)
+            stackView.push(appView)
+        }, qsTr("Enter PIN to connect to %1:").arg(computerName))
+    }
+
+    function promptDeleteComputer(computerIndex, computerName)
+    {
+        connectionPinDialog.prompt(function() {
+            deletePcDialog.pcIndex = computerIndex
+            deletePcDialog.pcName = computerName
+            deletePcDialog.open()
+        }, qsTr("Enter PIN to remove %1:").arg(computerName))
+    }
+
+    function promptRenameComputer(computerIndex, computerName)
+    {
+        connectionPinDialog.prompt(function() {
+            renamePcDialog.pcIndex = computerIndex
+            renamePcDialog.originalName = computerName
+            renamePcDialog.open()
+        }, qsTr("Enter PIN to rename %1:").arg(computerName))
+    }
+
     Row {
         anchors.centerIn: parent
         spacing: 5
@@ -180,9 +211,7 @@ CenteredGridView {
                 NavigableMenuItem {
                     text: qsTr("View All Apps")
                     onTriggered: {
-                        var component = Qt.createComponent("AppView.qml")
-                        var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
-                        stackView.push(appView)
+                        openComputerApps(index, model.name, true)
                     }
                     visible: model.online && model.paired
                 }
@@ -202,17 +231,13 @@ CenteredGridView {
                 NavigableMenuItem {
                     text: qsTr("Rename PC")
                     onTriggered: {
-                        renamePcDialog.pcIndex = index
-                        renamePcDialog.originalName = model.name
-                        renamePcDialog.open()
+                        promptRenameComputer(index, model.name)
                     }
                 }
                 NavigableMenuItem {
                     text: qsTr("Delete PC")
                     onTriggered: {
-                        deletePcDialog.pcIndex = index
-                        deletePcDialog.pcName = model.name
-                        deletePcDialog.open()
+                        promptDeleteComputer(index, model.name)
                     }
                 }
                 NavigableMenuItem {
@@ -233,10 +258,8 @@ CenteredGridView {
                     errorDialog.open()
                 }
                 else if (model.paired) {
-                    // go to game view
-                    var component = Qt.createComponent("AppView.qml")
-                    var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name})
-                    stackView.push(appView)
+                    // go to game view (prompting for PIN if configured)
+                    openComputerApps(index, model.name, false)
                 }
                 else {
                     var pin = computerModel.generatePinString()
@@ -280,9 +303,7 @@ CenteredGridView {
         }
 
         Keys.onDeletePressed: {
-            deletePcDialog.pcIndex = index
-            deletePcDialog.pcName = model.name
-            deletePcDialog.open()
+            promptDeleteComputer(index, model.name)
         }
     }
 
@@ -404,6 +425,10 @@ CenteredGridView {
         text: showPcDetailsDialog.pcDetails
         imageSrc: "qrc:/res/baseline-help_outline-24px.svg"
         standardButtons: Dialog.Ok
+    }
+
+    ConnectionPinDialog {
+        id: connectionPinDialog
     }
 
     ScrollBar.vertical: ScrollBar {}

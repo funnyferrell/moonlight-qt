@@ -33,9 +33,11 @@ public:
     void parse(const QStringList &args);
 
     QString getHost() const;
+    QString getPin() const;
 
 private:
     QString m_Host;
+    QString m_Pin;
 };
 
 class PairCommandLineParser
@@ -64,10 +66,12 @@ public:
 
     QString getHost() const;
     QString getAppName() const;
+    QString getPin() const;
 
 private:
     QString m_Host;
     QString m_AppName;
+    QString m_Pin;
     QMap<QString, StreamingPreferences::WindowMode> m_WindowModeMap;
     QMap<QString, StreamingPreferences::AudioConfig> m_AudioConfigMap;
     QMap<QString, StreamingPreferences::VideoCodecConfig> m_VideoCodecMap;
@@ -84,11 +88,13 @@ public:
     void parse(const QStringList &args);
 
     QString getHost() const;
+    QString getPin() const;
     bool isPrintCSV() const;
     bool isVerbose() const;
 
 private:
     QString m_Host;
+    QString m_Pin;
     bool m_PrintCSV;
     bool m_Verbose;
 };

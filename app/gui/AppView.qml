@@ -5,6 +5,7 @@ import QtQuick.Controls.Material 2.2
 import AppModel 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
+import StreamingPreferences 1.0
 
 CenteredGridView {
     property int computerIndex
@@ -19,6 +20,29 @@ CenteredGridView {
     topMargin: 20
     bottomMargin: 5
     cellWidth: 230; cellHeight: 297;
+
+    Timer {
+        id: autoLockTimer
+        interval: 2 * 60000
+        running: activated && StreamingPreferences.hasConnectionPin
+        onTriggered: {
+            if (activated && stackView.currentItem === appGrid && !quitAppDialog.opened) {
+                stackView.pop(null)
+            }
+        }
+    }
+
+    onCurrentIndexChanged: {
+        if (autoLockTimer.running) {
+            autoLockTimer.restart()
+        }
+    }
+
+    Keys.onPressed: {
+        if (autoLockTimer.running) {
+            autoLockTimer.restart()
+        }
+    }
 
     function computerLost()
     {
@@ -36,6 +60,9 @@ CenteredGridView {
     StackView.onActivated: {
         appModel.computerLost.connect(computerLost)
         activated = true
+        if (StreamingPreferences.hasConnectionPin) {
+            autoLockTimer.restart()
+        }
 
         // Highlight the first item if a gamepad is connected
         if (currentIndex === -1 && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
@@ -59,6 +86,7 @@ CenteredGridView {
     StackView.onDeactivating: {
         appModel.computerLost.disconnect(computerLost)
         activated = false
+        autoLockTimer.stop()
     }
 
     function createModel()
@@ -73,6 +101,12 @@ CenteredGridView {
     delegate: NavigableItemDelegate {
         width: 220; height: 287;
         grid: appGrid
+
+        onHoveredChanged: {
+            if (hovered && autoLockTimer.running) {
+                autoLockTimer.restart()
+            }
+        }
 
         property alias appContextMenu: appContextMenuLoader.item
         property alias appNameText: appNameTextLoader.item

@@ -1307,6 +1307,246 @@ Flickable {
                 }
             }
         }
+
+        GroupBox {
+            id: securitySettingsGroupBox
+            width: (parent.width - (parent.leftPadding + parent.rightPadding))
+            padding: 12
+            title: "<font color=\"skyblue\">" + qsTr("Security Settings") + "</font>"
+            font.pointSize: 12
+
+            Column {
+                anchors.fill: parent
+                spacing: 8
+
+                Label {
+                    width: parent.width
+                    id: connectionPinTitle
+                    text: qsTr("Connection PIN")
+                    font.pointSize: 12
+                    wrapMode: Text.Wrap
+                }
+
+                Label {
+                    width: parent.width
+                    id: connectionPinDesc
+                    text: StreamingPreferences.hasConnectionPin
+                          ? qsTr("A PIN is required before connecting to any paired PC from this client.")
+                          : qsTr("Set a PIN to prevent unauthorized access to paired PCs from this client.")
+                    font.pointSize: 9
+                    wrapMode: Text.Wrap
+                }
+
+                Row {
+                    spacing: 10
+                    width: parent.width
+
+                    Button {
+                        id: setPinButton
+                        text: qsTr("Set PIN...")
+                        visible: !StreamingPreferences.hasConnectionPin
+                        onClicked: managePinDialog.openMode("set")
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                    }
+
+                    Button {
+                        id: changePinButton
+                        text: qsTr("Change PIN...")
+                        visible: StreamingPreferences.hasConnectionPin
+                        onClicked: managePinDialog.openMode("change")
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                    }
+
+                    Button {
+                        id: removePinButton
+                        text: qsTr("Remove PIN...")
+                        visible: StreamingPreferences.hasConnectionPin
+                        onClicked: managePinDialog.openMode("remove")
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                    }
+                }
+
+                NavigableDialog {
+                    id: managePinDialog
+                    property string mode: "set"
+                    closePolicy: Popup.CloseOnEscape
+
+                    function openMode(newMode) {
+                        mode = newMode
+                        currentPinField.clear()
+                        newPinField.clear()
+                        confirmPinField.clear()
+                        pinManageErrorLabel.text = ""
+                        open()
+                    }
+
+                    function submitPinChange() {
+                        if (mode === "remove") {
+                            if (!currentPinField.text) {
+                                pinManageErrorLabel.text = qsTr("Please enter your current PIN.")
+                                currentPinField.forceActiveFocus()
+                                return
+                            }
+
+                            if (!StreamingPreferences.clearConnectionPin(currentPinField.text)) {
+                                pinManageErrorLabel.text = qsTr("Current PIN is incorrect.")
+                                currentPinField.clear()
+                                currentPinField.forceActiveFocus()
+                                return
+                            }
+
+                            accept()
+                            return
+                        }
+
+                        if (mode === "change" && !currentPinField.text) {
+                            pinManageErrorLabel.text = qsTr("Please enter your current PIN.")
+                            currentPinField.forceActiveFocus()
+                            return
+                        }
+
+                        if (!newPinField.text) {
+                            pinManageErrorLabel.text = qsTr("Please enter a new PIN.")
+                            newPinField.forceActiveFocus()
+                            return
+                        }
+
+                        if (newPinField.text !== confirmPinField.text) {
+                            pinManageErrorLabel.text = qsTr("PINs do not match.")
+                            confirmPinField.clear()
+                            confirmPinField.forceActiveFocus()
+                            return
+                        }
+
+                        var currentPin = mode === "change" ? currentPinField.text : ""
+                        if (!StreamingPreferences.setConnectionPin(currentPin, newPinField.text)) {
+                            pinManageErrorLabel.text = qsTr("Current PIN is incorrect.")
+                            currentPinField.clear()
+                            currentPinField.forceActiveFocus()
+                            return
+                        }
+
+                        // If Settings was opened from inside an unlocked AppView,
+                        // return to the locked PC list when leaving Settings.
+                        window.clearOnBack = true
+                        accept()
+                    }
+
+                    onOpened: {
+                        if (mode === "set") {
+                            newPinField.forceActiveFocus()
+                        }
+                        else {
+                            currentPinField.forceActiveFocus()
+                        }
+                    }
+
+                    onClosed: {
+                        currentPinField.clear()
+                        newPinField.clear()
+                        confirmPinField.clear()
+                        pinManageErrorLabel.text = ""
+                    }
+
+                    ColumnLayout {
+                        spacing: 8
+
+                        Label {
+                            text: managePinDialog.mode === "set"
+                                  ? qsTr("Set Connection PIN")
+                                  : (managePinDialog.mode === "change"
+                                     ? qsTr("Change Connection PIN")
+                                     : qsTr("Remove Connection PIN"))
+                            font.bold: true
+                        }
+
+                        TextField {
+                            id: currentPinField
+                            visible: managePinDialog.mode !== "set"
+                            echoMode: TextInput.Password
+                            placeholderText: qsTr("Current PIN")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 260
+                            onTextChanged: pinManageErrorLabel.text = ""
+                            Keys.onReturnPressed: {
+                                if (managePinDialog.mode === "remove") {
+                                    managePinDialog.submitPinChange()
+                                }
+                                else {
+                                    newPinField.forceActiveFocus()
+                                }
+                            }
+                            Keys.onEnterPressed: {
+                                if (managePinDialog.mode === "remove") {
+                                    managePinDialog.submitPinChange()
+                                }
+                                else {
+                                    newPinField.forceActiveFocus()
+                                }
+                            }
+                        }
+
+                        TextField {
+                            id: newPinField
+                            visible: managePinDialog.mode !== "remove"
+                            echoMode: TextInput.Password
+                            placeholderText: managePinDialog.mode === "change" ? qsTr("New PIN") : qsTr("PIN")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 260
+                            onTextChanged: pinManageErrorLabel.text = ""
+                            Keys.onReturnPressed: confirmPinField.forceActiveFocus()
+                            Keys.onEnterPressed: confirmPinField.forceActiveFocus()
+                        }
+
+                        TextField {
+                            id: confirmPinField
+                            visible: managePinDialog.mode !== "remove"
+                            echoMode: TextInput.Password
+                            placeholderText: managePinDialog.mode === "change" ? qsTr("Confirm New PIN") : qsTr("Confirm PIN")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 260
+                            onTextChanged: pinManageErrorLabel.text = ""
+                            Keys.onReturnPressed: managePinDialog.submitPinChange()
+                            Keys.onEnterPressed: managePinDialog.submitPinChange()
+                        }
+
+                        Label {
+                            id: pinManageErrorLabel
+                            visible: text.length > 0
+                            color: "#FF6B6B"
+                            wrapMode: Text.Wrap
+                            Layout.maximumWidth: 280
+                        }
+                    }
+
+                    footer: DialogButtonBox {
+                        Button {
+                            text: managePinDialog.mode === "remove" ? qsTr("Remove") : qsTr("OK")
+                            flat: true
+                            DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                            onClicked: managePinDialog.submitPinChange()
+                            Keys.onReturnPressed: clicked()
+                            Keys.onEnterPressed: clicked()
+                            Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocus)
+                            Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocus)
+                        }
+
+                        Button {
+                            text: qsTr("Cancel")
+                            flat: true
+                            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                            Keys.onReturnPressed: clicked()
+                            Keys.onEnterPressed: clicked()
+                            Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocus)
+                            Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocus)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Column {

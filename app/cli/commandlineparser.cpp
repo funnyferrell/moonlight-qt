@@ -221,6 +221,7 @@ void QuitCommandLineParser::parse(const QStringList &args)
     );
     parser.addPositionalArgument("quit", "quit running app");
     parser.addPositionalArgument("host", "Host computer name, UUID, or IP address", "<host>");
+    parser.addValueOption("pin", "connection PIN");
 
     if (!parser.parse(args)) {
         parser.showError(parser.errorText());
@@ -238,11 +239,17 @@ void QuitCommandLineParser::parse(const QStringList &args)
         parser.showError("Host not provided");
     }
     m_Host = parser.positionalArguments().at(1);
+    m_Pin = parser.value("pin");
 }
 
 QString QuitCommandLineParser::getHost() const
 {
     return m_Host;
+}
+
+QString QuitCommandLineParser::getPin() const
+{
+    return m_Pin;
 }
 
 PairCommandLineParser::PairCommandLineParser()
@@ -376,6 +383,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
     parser.addChoiceOption("capture-system-keys", "capture system key combos", m_CaptureSysKeysModeMap.keys());
     parser.addChoiceOption("video-codec", "video codec", m_VideoCodecMap.keys());
     parser.addChoiceOption("video-decoder", "video decoder", m_VideoDecoderMap.keys());
+    parser.addValueOption("pin", "connection PIN");
 
     if (!parser.parse(args)) {
         parser.showError(parser.errorText());
@@ -526,6 +534,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
         parser.showError("App not provided");
     }
     m_AppName = parser.positionalArguments().at(2);
+    m_Pin = parser.value("pin");
 }
 
 QString StreamCommandLineParser::getHost() const
@@ -536,6 +545,11 @@ QString StreamCommandLineParser::getHost() const
 QString StreamCommandLineParser::getAppName() const
 {
     return m_AppName;
+}
+
+QString StreamCommandLineParser::getPin() const
+{
+    return m_Pin;
 }
 
 ListCommandLineParser::ListCommandLineParser()
@@ -559,6 +573,7 @@ void ListCommandLineParser::parse(const QStringList &args)
 
     parser.addFlagOption("csv",     "Print as CSV with additional information");
     parser.addFlagOption("verbose", "Displays additional information");
+    parser.addValueOption("pin", "connection PIN");
 
     if (!parser.parse(args)) {
         parser.showError(parser.errorText());
@@ -580,11 +595,17 @@ void ListCommandLineParser::parse(const QStringList &args)
         parser.showError("Host not provided");
     }
     m_Host = parser.positionalArguments().at(1);
+    m_Pin = parser.value("pin");
 }
 
 QString ListCommandLineParser::getHost() const
 {
     return m_Host;
+}
+
+QString ListCommandLineParser::getPin() const
+{
+    return m_Pin;
 }
 
 bool ListCommandLineParser::isPrintCSV() const

@@ -4,6 +4,7 @@ import QtQuick.Window 2.2
 
 import SdlGamepadKeyNavigation 1.0
 import Session 1.0
+import StreamingPreferences 1.0
 import SystemProperties 1.0
 
 Item {
@@ -53,7 +54,12 @@ Item {
     {
         // Avoid the push transition animation
         var component = Qt.createComponent("QuitSegue.qml")
-        stackView.replace(stackView.currentItem, component.createObject(stackView, {"appName": appName}), StackView.Immediate)
+        stackView.replace(stackView.currentItem,
+                          component.createObject(stackView, {
+                              "appName": appName,
+                              "popToRoot": StreamingPreferences.hasConnectionPin
+                          }),
+                          StackView.Immediate)
 
         // Show the Qt window again to show quit segue
         window.visible = true
@@ -68,9 +74,15 @@ Item {
         // Re-enable GUI gamepad usage now
         SdlGamepadKeyNavigation.enable()
 
-        // Pop the StreamSegue off the stack if this is a GUI-based app launch
+        // Pop the StreamSegue off the stack if this is a GUI-based app launch.
+        // If a connection PIN is enabled, pop back to the root PC list so the host re-locks.
         if (!quitAfter) {
-            stackView.pop()
+            if (StreamingPreferences.hasConnectionPin) {
+                stackView.pop(null)
+            }
+            else {
+                stackView.pop()
+            }
         }
 
         if (quitAfter && !streamSegueErrorDialog.text) {

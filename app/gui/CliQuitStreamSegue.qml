@@ -3,6 +3,7 @@ import QtQuick.Controls 2.2
 
 import ComputerManager 1.0
 import Session 1.0
+import StreamingPreferences 1.0
 
 Item {
     function onSearchingComputer() {
@@ -18,17 +19,34 @@ Item {
         errorDialog.open()
     }
 
+    function startLauncher() {
+        stageRow.visible = true
+        launcher.searchingComputer.connect(onSearchingComputer)
+        launcher.quittingApp.connect(onQuittingApp)
+        launcher.failed.connect(onFailure)
+        launcher.execute(ComputerManager)
+    }
+
     StackView.onActivated: {
         if (!launcher.isExecuted()) {
             toolBar.visible = false
-            launcher.searchingComputer.connect(onSearchingComputer)
-            launcher.quittingApp.connect(onQuittingApp)
-            launcher.failed.connect(onFailure)
-            launcher.execute(ComputerManager)
+
+            if (!cliPinVerified && StreamingPreferences.hasConnectionPin) {
+                stageRow.visible = false
+                connectionPinDialog.prompt(function() {
+                    startLauncher()
+                }, qsTr("Enter Connection PIN:"), function() {
+                    Qt.quit()
+                }, cliPinError)
+            }
+            else {
+                startLauncher()
+            }
         }
     }
 
     Row {
+        id: stageRow
         anchors.centerIn: parent
         spacing: 5
 
@@ -45,6 +63,10 @@ Item {
 
             wrapMode: Text.Wrap
         }
+    }
+
+    ConnectionPinDialog {
+        id: connectionPinDialog
     }
 
     ErrorMessageDialog {

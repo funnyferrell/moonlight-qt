@@ -14,6 +14,10 @@
 
 #include <QtDebug>
 
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
 #define SER_STREAMSETTINGS "streamsettings"
 #define SER_WIDTH "width"
 #define SER_HEIGHT "height"
@@ -56,8 +60,34 @@
 #define SER_KEEPAWAKE "keepawake"
 #define SER_LANGUAGE "language"
 #define SER_RENDERER "renderer"
+#define SER_CONNPINSALT "connpinsalt"
+#define SER_CONNPINHASH "connpinhash"
 
 #define CURRENT_DEFAULT_VER 2
+
+namespace {
+constexpr int kPinSaltBytes = 16;
+constexpr int kPinHashBytes = 32;
+constexpr int kPinPbkdf2Iterations = 100000;
+
+QByteArray deriveConnectionPinHash(const QString& pin, const QByteArray& salt)
+{
+    QByteArray pinUtf8 = pin.toUtf8();
+    QByteArray derived(kPinHashBytes, Qt::Uninitialized);
+    int ok = PKCS5_PBKDF2_HMAC(pinUtf8.constData(),
+                               pinUtf8.size(),
+                               reinterpret_cast<const unsigned char*>(salt.constData()),
+                               salt.size(),
+                               kPinPbkdf2Iterations,
+                               EVP_sha256(),
+                               kPinHashBytes,
+                               reinterpret_cast<unsigned char*>(derived.data()));
+    if (ok != 1) {
+        return QByteArray();
+    }
+    return derived;
+}
+}
 
 static StreamingPreferences* s_GlobalPrefs;
 
@@ -175,6 +205,12 @@ void StreamingPreferences::reload()
                                                                                                                  : UIDisplayMode::UI_MAXIMIZED)).toInt());
     language = static_cast<Language>(settings.value(SER_LANGUAGE,
                                                     static_cast<int>(Language::LANG_AUTO)).toInt());
+    bool hadPin = hasConnectionPin();
+    m_ConnectionPinSaltHex = settings.value(SER_CONNPINSALT).toString();
+    m_ConnectionPinHashHex = settings.value(SER_CONNPINHASH).toString();
+    if (hadPin != hasConnectionPin()) {
+        emit connectionPinChanged();
+    }
 
 
     // Perform default settings updates as required based on last default version
@@ -366,6 +402,93 @@ void StreamingPreferences::save()
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
+    if (hasConnectionPin()) {
+        settings.setValue(SER_CONNPINSALT, m_ConnectionPinSaltHex);
+        settings.setValue(SER_CONNPINHASH, m_ConnectionPinHashHex);
+    }
+    else {
+        settings.remove(SER_CONNPINSALT);
+        settings.remove(SER_CONNPINHASH);
+    }
+}
+
+bool StreamingPreferences::hasConnectionPin() const
+{
+    return !m_ConnectionPinSaltHex.isEmpty() && !m_ConnectionPinHashHex.isEmpty();
+}
+
+bool StreamingPreferences::verifyConnectionPin(const QString& pin) const
+{
+    if (!hasConnectionPin()) {
+        return true;
+    }
+
+    QByteArray salt = QByteArray::fromHex(m_ConnectionPinSaltHex.toLatin1());
+    QByteArray expectedHash = QByteArray::fromHex(m_ConnectionPinHashHex.toLatin1());
+    if (salt.size() != kPinSaltBytes || expectedHash.size() != kPinHashBytes) {
+        return false;
+    }
+
+    QByteArray actualHash = deriveConnectionPinHash(pin, salt);
+    if (actualHash.size() != kPinHashBytes) {
+        return false;
+    }
+
+    return CRYPTO_memcmp(actualHash.constData(), expectedHash.constData(), kPinHashBytes) == 0;
+}
+
+bool StreamingPreferences::setConnectionPin(const QString& currentPin, const QString& newPin)
+{
+    if (newPin.isEmpty()) {
+        return false;
+    }
+
+    if (hasConnectionPin() && !verifyConnectionPin(currentPin)) {
+        return false;
+    }
+
+    QByteArray salt(kPinSaltBytes, Qt::Uninitialized);
+    if (RAND_bytes(reinterpret_cast<unsigned char*>(salt.data()), kPinSaltBytes) != 1) {
+        return false;
+    }
+
+    QByteArray hash = deriveConnectionPinHash(newPin, salt);
+    if (hash.size() != kPinHashBytes) {
+        return false;
+    }
+
+    m_ConnectionPinSaltHex = QString::fromLatin1(salt.toHex());
+    m_ConnectionPinHashHex = QString::fromLatin1(hash.toHex());
+
+    QSettings settings;
+    settings.setValue(SER_CONNPINSALT, m_ConnectionPinSaltHex);
+    settings.setValue(SER_CONNPINHASH, m_ConnectionPinHashHex);
+    settings.sync();
+
+    emit connectionPinChanged();
+    return true;
+}
+
+bool StreamingPreferences::clearConnectionPin(const QString& currentPin)
+{
+    if (!hasConnectionPin()) {
+        return true;
+    }
+
+    if (!verifyConnectionPin(currentPin)) {
+        return false;
+    }
+
+    m_ConnectionPinSaltHex.clear();
+    m_ConnectionPinHashHex.clear();
+
+    QSettings settings;
+    settings.remove(SER_CONNPINSALT);
+    settings.remove(SER_CONNPINHASH);
+    settings.sync();
+
+    emit connectionPinChanged();
+    return true;
 }
 
 int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool yuv444)

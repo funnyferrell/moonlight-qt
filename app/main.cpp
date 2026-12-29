@@ -1027,6 +1027,8 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     QString initialView;
     bool hasGUI = true;
+    bool cliPinVerified = true;
+    QString cliPinError;
 
     switch (commandLineParserResult) {
     case GlobalCommandLineParser::NormalStartRequested:
@@ -1038,6 +1040,13 @@ int main(int argc, char *argv[])
             StreamingPreferences* preferences = StreamingPreferences::get();
             StreamCommandLineParser streamParser;
             streamParser.parse(app.arguments(), preferences);
+            if (preferences->hasConnectionPin()) {
+                QString pin = streamParser.getPin();
+                cliPinVerified = !pin.isEmpty() && preferences->verifyConnectionPin(pin);
+                if (!pin.isEmpty() && !cliPinVerified) {
+                    cliPinError = QObject::tr("Incorrect PIN. Please try again.");
+                }
+            }
             QString host    = streamParser.getHost();
             QString appName = streamParser.getAppName();
             auto launcher   = new CliStartStream::Launcher(host, appName, preferences, &app);
@@ -1047,8 +1056,16 @@ int main(int argc, char *argv[])
     case GlobalCommandLineParser::QuitRequested:
         {
             initialView = "qrc:/gui/CliQuitStreamSegue.qml";
+            StreamingPreferences* preferences = StreamingPreferences::get();
             QuitCommandLineParser quitParser;
             quitParser.parse(app.arguments());
+            if (preferences->hasConnectionPin()) {
+                QString pin = quitParser.getPin();
+                cliPinVerified = !pin.isEmpty() && preferences->verifyConnectionPin(pin);
+                if (!pin.isEmpty() && !cliPinVerified) {
+                    cliPinError = QObject::tr("Incorrect PIN. Please try again.");
+                }
+            }
             auto launcher = new CliQuitStream::Launcher(quitParser.getHost(), &app);
             engine.rootContext()->setContextProperty("launcher", launcher);
             break;
@@ -1064,10 +1081,18 @@ int main(int argc, char *argv[])
         }
     case GlobalCommandLineParser::ListRequested:
         {
+            StreamingPreferences* preferences = StreamingPreferences::get();
             ListCommandLineParser listParser;
             listParser.parse(app.arguments());
+            if (preferences->hasConnectionPin() &&
+                (listParser.getPin().isEmpty() || !preferences->verifyConnectionPin(listParser.getPin()))) {
+                fprintf(stderr, "%s\n", qPrintable(listParser.getPin().isEmpty()
+                                                   ? QObject::tr("Connection PIN is enabled. Specify --pin <pin> to list apps.")
+                                                   : QObject::tr("Incorrect Connection PIN.")));
+                return 1;
+            }
             auto launcher = new CliListApps::Launcher(listParser.getHost(), listParser, &app);
-            launcher->execute(new ComputerManager(StreamingPreferences::get()));
+            launcher->execute(new ComputerManager(preferences));
             hasGUI = false;
             break;
         }
@@ -1076,6 +1101,8 @@ int main(int argc, char *argv[])
     if (hasGUI) {
         engine.rootContext()->setContextProperty("initialView", initialView);
         engine.rootContext()->setContextProperty("isGuiLaunch", commandLineParserResult == GlobalCommandLineParser::NormalStartRequested);
+        engine.rootContext()->setContextProperty("cliPinVerified", cliPinVerified);
+        engine.rootContext()->setContextProperty("cliPinError", cliPinError);
 
         // Load the main.qml file
         engine.load(QUrl(QStringLiteral("qrc:/gui/main.qml")));

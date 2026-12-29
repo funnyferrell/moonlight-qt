@@ -9,6 +9,7 @@ Item {
     property var quitRunningAppFn
     property Session nextSession : null
     property string nextAppName : ""
+    property bool popToRoot : false
 
     property string stageText : qsTr("Quitting %1...").arg(appName)
 
@@ -29,7 +30,12 @@ Item {
         }
         else {
             // Exit this view
-            stackView.pop()
+            if (popToRoot) {
+                stackView.pop(null)
+            }
+            else {
+                stackView.pop()
+            }
         }
     }
 
